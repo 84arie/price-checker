@@ -1413,11 +1413,18 @@ function hideSteps(names){ names.forEach(n=>stepMap[n].classList.add("stepHidden
 function showStep(name){ stepMap[name].classList.remove("stepHidden"); }
 
 
+// Build Rental records once per MY calendar date, not on every selector/render.
+// Keep the same official rows, values and special Outdoor Filter mapping.
+let pcRentalCacheDate="",pcRentalCache=null;
 function rentalRows(){
-  return pcLiveRentalData().filter(x=>x.monthly!==null && x.monthly!==undefined).map(r=>
+  const day=pcMYToday();
+  if(pcRentalCache && pcRentalCacheDate===day)return pcRentalCache;
+  pcRentalCacheDate=day;
+  pcRentalCache=pcLiveRentalData().filter(x=>x.monthly!==null && x.monthly!==undefined).map(r=>
     r.category==="Outdoor Filter" && r.code==="POE-23A" && !r.service && /^TOP UP/i.test(r.promotion||"")
       ? {...r,service:"6M"} : r
   );
+  return pcRentalCache;
 }
 function pkey(r){ return pcModelKey(r); }
 // Display-only air-conditioner model labels. Official model/HP mapping, Nov 2026.
@@ -1774,8 +1781,15 @@ function pcPriceComparable(a,b){
     (!isMattressCat(a.category)||(mattressTypeLabel(a)===mattressTypeLabel(b)&&mattressSizeLabel(a)===mattressSizeLabel(b)));
 }
 function pcComparison(base){
-  const group=matchingOfferRows(base).filter(r=>pcPriceComparable(base,r));
-  const alternatives=rentalRows().filter(r=>pcPriceComparable(base,r));
+  const sameModelRows=rentalRows().filter(r=>r.category===base.category && pkey(r)===pkey(base));
+  const group=sameModelRows.filter(x=>
+    mattressTypeLabel(x)===mattressTypeLabel(base) &&
+    mattressSizeLabel(x)===mattressSizeLabel(base) &&
+    careLabel(x)===careLabel(base) && x.service===base.service &&
+    x.application===base.application && promoLabel(x)===promoLabel(base) &&
+    x.obligation===base.obligation && pcPriceComparable(base,x)
+  );
+  const alternatives=sameModelRows.filter(r=>pcPriceComparable(base,r));
   const isMM=r=>/mix\s*&\s*match/i.test(r?.offer||'');
   const baseSource=group.find(r=>/Original 20TH/i.test(r.offer||'')&&!isMM(r)) ||
     group.find(r=>!isMM(r)) || base;
@@ -2032,6 +2046,20 @@ function dealCard(base){
 
 function renderRental(){
   const stat=$("status"), box=$("results");
+  // FAST PATH: immediately release the UI while a customer is still choosing.
+  // Previous version generated comparison cards after every Model selection,
+  // repeatedly scanning thousands of records before the next dropdown appeared.
+  // Once a full published plan is selected, show the original cards unchanged.
+  if(!cat.value || !prod.value){
+    stat.textContent=cat.value?'Pilih model untuk teruskan.':'Pilih kategori dan model untuk teruskan.';
+    if(box.childElementCount)box.replaceChildren();
+    return;
+  }
+  if(!app.value || !promotion.value || !obligation.value){
+    stat.textContent='Pilih jenis pembelian, promo dan obligation untuk lihat harga.';
+    if(box.childElementCount)box.replaceChildren();
+    return;
+  }
   const rows = rentalFiltered();
 
 
